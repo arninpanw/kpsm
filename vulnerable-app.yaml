@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: vulnerable-web-app
+  labels:
+    app: web-server
+spec:
+ 
+  containers:
+  - name: php-app2
+    # Docker container for Damn Vulnerable Web Application (DVWA)
+    image: vulnerables/web-dvwa:latest
+    ports:
+    - containerPort: 80
