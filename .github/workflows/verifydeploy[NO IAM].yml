@@ -1,8 +1,55 @@
-name: Deploy to EKS (No IAM)
-on: [push]
+name: Deploy and Scan
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+env:
+  CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
+  CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
+  CORTEX_API_URL: https://api-justruntime.xdr.us.paloaltonetworks.com
 
 jobs:
+  # Job 1: Security Scanning
+  cortex-code-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+      
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download cortexcli
+        run: |
+          set -x
+          crtx_resp=$(curl "${CORTEX_API_URL}/public_api/v1/unified-cli/releases/download-link?os=linux&architecture=amd64" \
+            -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
+            -H "Authorization: ${CORTEX_API_KEY}")
+          crtx_url=$(echo $crtx_resp | jq -r ".signed_url")
+          curl -o cortexcli $crtx_url
+          chmod +x cortexcli
+          ./cortexcli --version
+
+      - name: Run Cortex CLI Code Scan
+        run: |
+          ./cortexcli \
+            --api-base-url "${CORTEX_API_URL}" \
+            --api-key "${CORTEX_API_KEY}" \
+            --api-key-id "${CORTEX_API_KEY_ID}" \
+            code scan \
+            --directory "${{ github.workspace }}" \
+            --repo-id "${{ github.repository }}" \
+            --branch "${{ github.ref_name }}" \
+            --source "GITHUB_ACTIONS" \
+            --create-repo-if-missing
+
+  # Job 2: Deployment (Starts after scan)
   deploy:
+    needs: cortex-code-scan # Ensures deploy only happens if scan passes
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -13,10 +60,7 @@ jobs:
 
       - name: Authenticate Kubectl
         run: |
-          # Create a temporary CA cert file
           echo "${{ secrets.K8S_CA_CERT }}" | base64 --decode > ca.crt
-          
-          # Manually build the kubeconfig
           kubectl config set-cluster eks --server=${{ secrets.K8S_URL }} --embed-certs=true --certificate-authority=ca.crt
           kubectl config set-credentials github-deployer --token=${{ secrets.K8S_TOKEN }}
           kubectl config set-context eks --cluster=eks --user=github-deployer
@@ -24,5 +68,5 @@ jobs:
 
       - name: Deploy
         run: |
-          kubectl get nodes # Test connection
+          kubectl get nodes
           kubectl apply -f vulnerable-app.yaml
