@@ -1,0 +1,28 @@
+name: Deploy to EKS (No IAM)
+on: [push]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Kubectl
+        uses: azure/setup-kubectl@v3
+
+      - name: Authenticate Kubectl
+        run: |
+          # Create a temporary CA cert file
+          echo "${{ secrets.K8S_CA_CERT }}" | base64 --decode > ca.crt
+          
+          # Manually build the kubeconfig
+          kubectl config set-cluster eks --server=${{ secrets.K8S_URL }} --embed-certs=true --certificate-authority=ca.crt
+          kubectl config set-credentials github-deployer --token=${{ secrets.K8S_TOKEN }}
+          kubectl config set-context eks --cluster=eks --user=github-deployer
+          kubectl config use-context eks
+
+      - name: Deploy
+        run: |
+          kubectl get nodes # Test connection
+          kubectl apply -f vulnerable-app.yaml
