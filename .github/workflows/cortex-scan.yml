@@ -60,7 +60,7 @@ jobs:
           --api-key-id "${CORTEX_API_KEY_ID}" \
           image scan "${TARGET_IMAGE}" \
           --output-format sarif \
-          --output-file "${{ github.workspace }}/cortex-results.sarif"
+          --output-file "$.github/workflows/cortex-results.sarif"
 
     - name: Upload SARIF results to GitHub Security
       uses: github/codeql-action/upload-sarif@v3
