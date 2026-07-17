@@ -32,7 +32,7 @@ jobs:
     - name: Set up GKE credentials
       uses: google-github-actions/get-gke-credentials@v2
       with:
-        cluster_name: arnincluster
+        cluster_name: arninstandard
         location: us-east1
 
     - name: Deploy to GKE
