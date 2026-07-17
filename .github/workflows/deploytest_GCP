@@ -1,4 +1,4 @@
-name: Deploy to GKE
+name: Deploy Cortex XDR Agent to GKE
 
 on:
   push:
@@ -10,15 +10,12 @@ permissions:
 
 env:
   PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-  GAR_LOCATION: ${{ vars.GAR_LOCATION }}
-  GAR_REPOSITORY: ${{ vars.GAR_REPOSITORY }}
-  IMAGE_NAME: my-app-image
   GKE_CLUSTER: ${{ vars.GKE_CLUSTER }}
   GKE_ZONE: ${{ vars.GKE_ZONE }}
 
 jobs:
   deploy:
-    name: Build & Deploy
+    name: Deploy Cortex Agent
     runs-on: ubuntu-latest
     steps:
     
@@ -31,37 +28,21 @@ jobs:
       id: auth
       uses: google-github-actions/auth@v2
       with:
-        token_format: 'access_token'
         workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
         service_account: ${{ vars.GCP_SA_EMAIL }}
 
-    # 3. Authenticate Docker with Google Artifact Registry
-    - name: Login to Artifact Registry
-      uses: docker/login-action@v3
-      with:
-        registry: ${{ env.GAR_LOCATION }}-docker.pkg.dev
-        username: oauth2accesstoken
-        password: ${{ steps.auth.outputs.access_token }}
-
-    # 4. Build and Push the Container Image
-    - name: Build and Push Docker Image
-      run: |
-        TAG="${{ env.GAR_LOCATION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.GAR_REPOSITORY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
-        docker build -t $TAG .
-        docker push $TAG
-
-    # 5. Fetch GKE Credentials
+    # 3. Fetch GKE Credentials
     - name: Set up GKE credentials
       uses: google-github-actions/get-gke-credentials@v2
       with:
         cluster_name: ${{ env.GKE_CLUSTER }}
         location: ${{ env.GKE_ZONE }}
 
-    # 6. Deploy / Update Kubernetes Deployment
+    # 4. Deploy Cortex XDR Agent Manifest
     - name: Deploy to GKE
       run: |
-        # Use envsubst or sed to dynamically replace the image tag in your Kubernetes YAML
-        sed -i "s|IMAGE_PLACEHOLDER|${{ env.GAR_LOCATION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.GAR_REPOSITORY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}|g" k8s/deployment.yml
+        # Assumes you save the manifest provided into a file named 'k8s/cortex-agent.yml'
+        kubectl apply -f ArNin-GKE.yaml
         
-        kubectl apply -f k8s/deployment.yml
-        kubectl rollout status deployment/my-app-deployment
+        # Monitor the rollout status of the DaemonSet in the cortex-xdr namespace
+        kubectl rollout status daemonset/cortex-agent -n cortex-xdr
