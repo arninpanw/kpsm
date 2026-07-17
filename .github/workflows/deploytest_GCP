@@ -6,7 +6,7 @@ on:
 
 permissions:
   contents: read
-  id-token: write  # Required for requesting the JWT from GitHub to authenticate with GCP WIF
+  id-token: write
 
 env:
   PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -19,11 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     
-    # 1. Checkout codebase
     - name: Checkout Code
       uses: actions/checkout@v4
 
-    # 2. Authenticate to GCP using OIDC (WIF)
     - name: Authenticate to GCP
       id: auth
       uses: google-github-actions/auth@v2
@@ -31,18 +29,13 @@ jobs:
         workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
         service_account: ${{ vars.GCP_SA_EMAIL }}
 
-    # 3. Fetch GKE Credentials
     - name: Set up GKE credentials
       uses: google-github-actions/get-gke-credentials@v2
       with:
         cluster_name: ${{ env.GKE_CLUSTER }}
         location: ${{ env.GKE_ZONE }}
 
-    # 4. Deploy Cortex XDR Agent Manifest
     - name: Deploy to GKE
       run: |
-        # Assumes you save the manifest provided into a file named 'k8s/cortex-agent.yml'
-        kubectl apply -f ArNin-GKE.yaml
-        
-        # Monitor the rollout status of the DaemonSet in the cortex-xdr namespace
+        kubectl apply -f k8s/cortex-agent.yml
         kubectl rollout status daemonset/cortex-agent -n cortex-xdr
