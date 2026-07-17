@@ -38,5 +38,4 @@ jobs:
     - name: Deploy to GKE
       run: |
         kubectl apply -f kpsm/ArNin-GKE.yaml
-
         kubectl rollout status daemonset/cortex-agent -n cortex-xdr
