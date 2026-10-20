@@ -7,37 +7,32 @@ packer {
   }
 }
 
-# --- Variables ---
+# --- Secret Variables ---
+variable "cortex_api_url" {
+  type    = string
+  default = "${env("CORTEX_API_URL")}"
+}
+
+variable "cortex_access_key" {
+  type      = string
+  sensitive = true
+  default   = "${env("CORTEX_ACCESS_KEY")}"
+}
+
+variable "cortex_access_key_id" {
+  type      = string
+  sensitive = true
+  default   = "${env("CORTEX_ACCESS_KEY_ID")}"
+}
+
 variable "cortex_install_token" {
   type      = string
   sensitive = true
   default   = "${env("CORTEX_INSTALL_TOKEN")}"
 }
 
-variable "cortex_distribution_url" {
-  type    = string
-  default = "${env("CORTEX_DISTRIBUTION_URL")}"
-}
-
-variable "cortex_api_url" {
-  type    = string
-  default = "${env("CORTEX_API_URL")}"
-}
-
-variable "cortex_key" {
-  type      = string
-  sensitive = true
-  default   = "${env("CORTEX_KEY")}"
-}
-
-variable "cortex_key_id" {
-  type      = string
-  sensitive = true
-  default   = "${env("CORTEX_KEY_ID")}"
-}
-
-# --- Source Configuration (Linux) ---
-source "amazon-ebs" "ubuntu_builder" {
+# --- AWS EBS Source Definition (Linux Example) ---
+source "amazon-ebs" "ubuntu_golden_image" {
   ami_name      = "ubuntu-golden-cortex-{{timestamp}}"
   instance_type = "t3.micro"
   region        = "us-east-1"
@@ -56,56 +51,57 @@ source "amazon-ebs" "ubuntu_builder" {
 
 # --- Build Block ---
 build {
-  name    = "cortex-golden-image-builder"
-  sources = ["source.amazon-ebs.ubuntu_builder"]
+  name    = "cortex-agent-installer-builder"
+  sources = ["source.amazon-ebs.ubuntu_golden_image"]
 
-  # Step 1: Upload Python scripts to the build instance
+  # Step 1: Upload the codebase (CortexClient, AgentInstaller, Utils, runner_script)
   provisioner "file" {
-    source      = "./scripts/"
-    destination = "/tmp/cortex_scripts"
+    source      = "./"
+    destination = "/tmp/cortex_installer"
   }
 
-  # Step 2: Install dependencies and execute Python installer (Linux)
+  # Step 2: Install dependencies and execute runner script (Linux)
   provisioner "shell" {
     environment_vars = [
-      "CORTEX_INSTALL_TOKEN=${var.cortex_install_token}",
-      "CORTEX_DISTRIBUTION_URL=${var.cortex_distribution_url}",
       "CORTEX_API_URL=${var.cortex_api_url}",
-      "CORTEX_KEY=${var.cortex_key}",
-      "CORTEX_KEY_ID=${var.cortex_key_id}"
+      "CORTEX_ACCESS_KEY=${var.cortex_access_key}",
+      "CORTEX_ACCESS_KEY_ID=${var.cortex_access_key_id}",
+      "CORTEX_INSTALL_TOKEN=${var.cortex_install_token}"
     ]
     inline = [
       "echo '==> Installing Python requirements...'",
       "sudo apt-get update -y && sudo apt-get install -y python3 python3-pip",
       "sudo pip3 install aiohttp certifi truststore",
 
-      "echo '==> Executing Cortex XDR Automation Script...'",
-      "cd /tmp/cortex_scripts",
-      "sudo -E python3 run_cortex.py",
+      "echo '==> Executing AgentInstaller runner script...'",
+      "cd /tmp/cortex_installer",
+      "sudo -E python3 runner_script.py",
 
-      "echo '==> Cleanup provisioner workspace...'",
-      "rm -rf /tmp/cortex_scripts"
+      "echo '==> Cleaning up provisioner files...'",
+      "rm -rf /tmp/cortex_installer"
     ]
   }
 
   # --- Alternative: Windows Provisioner Block ---
-  # Uncomment the following blocks if building a Windows Image:
+  # Uncomment the following block if you are building a Windows AMI:
   #
   # provisioner "file" {
-  #   source      = "./scripts/"
-  #   destination = "C:\\Windows\\Temp\\cortex_scripts"
+  #   source      = "./"
+  #   destination = "C:\\Windows\\Temp\\cortex_installer"
   # }
   #
   # provisioner "powershell" {
   #   environment_vars = [
-  #     "CORTEX_INSTALL_TOKEN=${var.cortex_install_token}",
-  #     "CORTEX_DISTRIBUTION_URL=${var.cortex_distribution_url}"
+  #     "CORTEX_API_URL=${var.cortex_api_url}",
+  #     "CORTEX_ACCESS_KEY=${var.cortex_access_key}",
+  #     "CORTEX_ACCESS_KEY_ID=${var.cortex_access_key_id}",
+  #     "CORTEX_INSTALL_TOKEN=${var.cortex_install_token}"
   #   ]
   #   inline = [
-  #     "Set-Location C:\\Windows\\Temp\\cortex_scripts",
+  #     "Set-Location C:\\Windows\\Temp\\cortex_installer",
   #     "pip install aiohttp certifi truststore",
-  #     "python run_cortex.py",
-  #     "Remove-Item -Recurse -Force C:\\Windows\\Temp\\cortex_scripts"
+  #     "python runner_script.py",
+  #     "Remove-Item -Recurse -Force C:\\Windows\\Temp\\cortex_installer"
   #   ]
   # }
 }
