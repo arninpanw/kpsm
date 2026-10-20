@@ -25,7 +25,7 @@ jobs:
             '{
               "request_data": {
                 "name": $name,
-                "platform": "linux",
+                "platform": "caas",
                 "package_type": "caas_embedded",
                 "agent_version": "9.4.0.459",
                 "yaml_preferences": {
