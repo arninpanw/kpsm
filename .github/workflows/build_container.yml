@@ -1,10 +1,10 @@
 name: Generate Cortex XDR CaaS Installer
 
 on:
-  workflow_dispatch: # Allows you to trigger this manually from the Actions tab
+  workflow_dispatch:
   push:
     paths:
-      - 'Dockerfile.txt' # Triggers automatically if the Dockerfile changes
+      - '/Dockerfile'
 
 jobs:
   build-caas-installer:
@@ -15,8 +15,8 @@ jobs:
 
       - name: Prepare JSON Payload
         run: |
-          # Base64 encode the Dockerfile without newlines (-w 0 is standard for Ubuntu runners)
-          ENCODED_DOCKERFILE=$(base64 -w 0 Dockerfile)
+          # Base64 encode the Dockerfile without newlines
+          ENCODED_DOCKERFILE=$(base64 -w 0 Dockerfile.txt)
           
           # Safely construct the JSON payload using jq
           jq -n \
@@ -41,14 +41,20 @@ jobs:
           CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
           CORTEX_FQDN: ${{ secrets.CORTEX_FQDN }}
         run: |
-          # Send POST request and capture response and HTTP status code
-          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "${CORTEX_FQDN}/public_api/v1/distributions/create" \
+          # Strip any hidden spaces or newlines from the secret
+          CLEAN_FQDN=$(echo -n "$CORTEX_FQDN" | tr -d '[:space:]')
+          
+          # Construct the exact domain for debugging
+          TARGET_DOMAIN="api-${CLEAN_FQDN}"
+          echo "Attempting to resolve: [$TARGET_DOMAIN]"
+          
+          # Send POST request
+          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "https://${TARGET_DOMAIN}/public_api/v1/distributions/create" \
             -H "Authorization: ${CORTEX_API_KEY}" \
             -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
             -H "Content-Type: application/json" \
             -d @payload.json)
           
-          # Extract HTTP status and JSON body
           HTTP_STATUS=$(echo "$RESPONSE" | tail -n1)
           BODY=$(echo "$RESPONSE" | sed '$d')
           
@@ -58,11 +64,56 @@ jobs:
             exit 1
           fi
           
-          # Parse the distribution ID using jq
           DIST_ID=$(echo "$BODY" | jq -r '.reply.distribution_id')
           
           echo "Success! Distribution created."
           echo "Distribution ID: $DIST_ID"
           
-          # Save the ID to GITHUB_OUTPUT for subsequent polling step
-          echo "distribution_id=$DIST_ID" >> $GITHUB_OUTPUT
+          # Export to GITHUB_ENV for the next step
+          echo "DIST_ID=$DIST_ID" >> $GITHUB_ENV
+          echo "TARGET_DOMAIN=$TARGET_DOMAIN" >> $GITHUB_ENV
+
+      - name: Poll for Download URL and Save Dockerfile
+        env:
+          CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
+          CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
+        run: |
+          POLL_PAYLOAD="{\"request_data\": {\"distribution_id\": \"$DIST_ID\"}}"
+          MAX_RETRIES=30
+          ATTEMPT=0
+          DOWNLOAD_URL="null"
+          
+          echo "Polling for distribution URL..."
+          
+          while [ $ATTEMPT -lt $MAX_RETRIES ]; do
+            RESPONSE=$(curl -s -X POST "${TARGET_DOMAIN}/public_api/v1/distributions/get_dist_url" \
+              -H "Authorization: ${CORTEX_API_KEY}" \
+              -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
+              -H "Content-Type: application/json" \
+              -d "$POLL_PAYLOAD")
+            
+            # Parse the URL from the response (null if not yet ready)
+            DOWNLOAD_URL=$(echo "$RESPONSE" | jq -r '.reply.url // "null"')
+            
+            if [ "$DOWNLOAD_URL" != "null" ] && [ "$DOWNLOAD_URL" != "" ]; then
+              echo "Installer is ready!"
+              break
+            fi
+            
+            echo "Not ready yet. Waiting 10 seconds... ($((ATTEMPT+1))/$MAX_RETRIES)"
+            sleep 10
+            ATTEMPT=$((ATTEMPT+1))
+          done
+          
+          if [ "$DOWNLOAD_URL" == "null" ] || [ -z "$DOWNLOAD_URL" ]; then
+            echo "::error::Timed out waiting for the Cortex XDR distribution URL."
+            exit 1
+          fi
+          
+          echo "Downloading generated CaaS Dockerfile..."
+          curl -s "$DOWNLOAD_URL" -o Dockerfile.caas
+          
+          echo "Download complete! Saved as Dockerfile.caas"
+          
+          # Optional: display the first few lines to verify successful download
+          head -n 15 Dockerfile.caas
