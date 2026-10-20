@@ -15,14 +15,13 @@ jobs:
 
       - name: Prepare JSON Payload
         run: |
-          # Base64 encode the Dockerfile without newlines
-          ENCODED_DOCKERFILE=$(base64 -w 0 Dockerfile)
+          # Read the raw Dockerfile content instead of Base64 encoding it
+          RAW_DOCKERFILE=$(cat Dockerfile)
           
-          # Safely construct the JSON payload using jq
-          # The base64 encoded Dockerfile is now placed inside yaml_preferences.config_file
+          # Let jq safely JSON-escape the multi-line raw text into yaml_preferences.config_file
           jq -n \
             --arg name "GH_Actions_CaaS_Installer_${{ github.run_number }}" \
-            --arg b64 "$ENCODED_DOCKERFILE" \
+            --arg df "$RAW_DOCKERFILE" \
             '{
               "request_data": {
                 "name": $name,
@@ -30,7 +29,7 @@ jobs:
                 "package_type": "caas_embedded",
                 "agent_version": "9.4.0.459",
                 "yaml_preferences": {
-                  "config_file": $b64
+                  "config_file": $df
                 }
               }
             }' > payload.json
