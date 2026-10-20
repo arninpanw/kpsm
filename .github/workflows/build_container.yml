@@ -16,7 +16,7 @@ jobs:
       - name: Prepare JSON Payload
         run: |
           # Base64 encode the Dockerfile without newlines (-w 0 is standard for Ubuntu runners)
-          ENCODED_DOCKERFILE=$(base64 -w 0 Dockerfile.txt)
+          ENCODED_DOCKERFILE=$(base64 -w 0 Dockerfile)
           
           # Safely construct the JSON payload using jq
           jq -n \
