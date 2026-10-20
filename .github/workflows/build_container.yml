@@ -23,7 +23,7 @@ jobs:
             '{
               "request_data": {
                 "name": $name,
-                "platform": "linux",
+                "platform": "caas",
                 "package_type": "caas_embedded",
                 "agent_version": "9.4.0.459",
                 "yaml_preferences": {
@@ -104,7 +104,7 @@ jobs:
           fi
           
           echo "Downloading generated CaaS Dockerfile..."
-          curl -s "$DOWNLOAD_URL" -o Dockerfile.caas
+          curl -s "$DOWNLOAD_URL" -o Dockerfile
           
           echo "Download complete! Saved as Dockerfile.caas"
           head -n 15 Dockerfile.caas
