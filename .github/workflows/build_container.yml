@@ -18,27 +18,20 @@ jobs:
           # Base64 encode the Dockerfile without newlines
           ENCODED_DOCKERFILE=$(base64 -w 0 Dockerfile)
           
-          # Safely construct the JSON payload using jq to match the required API format
+          # Safely construct the JSON payload using jq
+          # The base64 encoded Dockerfile is now placed inside yaml_preferences.config_file
           jq -n \
             --arg name "GH_Actions_CaaS_Installer_${{ github.run_number }}" \
             --arg b64 "$ENCODED_DOCKERFILE" \
             '{
               "request_data": {
                 "name": $name,
-                "platform": "serverless",
+                "platform": "linux",
                 "package_type": "caas_embedded",
                 "agent_version": "9.4.0.459",
-                "deployment_platform": "standard",
-                "default_namespace": "cortex-xdr",
-                "run_on_master_node": false,
-                "run_on_all_nodes": false,
                 "yaml_preferences": {
-                  "runtime": "Node.js",
-                  "deployment_type": "embedded",
-                  "cloud_provider": "aws",
-                  "restrictions_profile": "28"
-                },
-                "dockerfile": $b64
+                  "config_file": $b64
+                }
               }
             }' > payload.json
 
@@ -59,7 +52,7 @@ jobs:
             -d @payload.json)
           
           HTTP_STATUS=$(echo "$RESPONSE" | tail -n1)
-          BODY=$(echo "$RESPONSE" \vert{} sed '$d')
+          BODY=$(echo "$RESPONSE" | sed '$d')
           
           if [ "$HTTP_STATUS" -ne 200 ]; then
             echo "::error::API call failed with status $HTTP_STATUS"
@@ -83,4 +76,37 @@ jobs:
           MAX_RETRIES=30
           ATTEMPT=0
           DOWNLOAD_URL="null"
-          TARGET_URL="
+          TARGET_URL="https://api-justruntime.xdr.us.paloaltonetworks.com/public_api/v1/distributions/get_dist_url"
+          
+          echo "Polling for distribution URL..."
+          
+          while [ $ATTEMPT -lt $MAX_RETRIES ]; do
+            RESPONSE=$(curl -s -X POST "$TARGET_URL" \
+              -H "Authorization: ${CORTEX_API_KEY}" \
+              -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
+              -H "Content-Type: application/json" \
+              -d "$POLL_PAYLOAD")
+            
+            # Parse the URL from the response (null if not yet ready)
+            DOWNLOAD_URL=$(echo "$RESPONSE" | jq -r '.reply.url // "null"')
+            
+            if [ "$DOWNLOAD_URL" != "null" ] && [ "$DOWNLOAD_URL" != "" ]; then
+              echo "Installer is ready!"
+              break
+            fi
+            
+            echo "Not ready yet. Waiting 10 seconds... ($((ATTEMPT+1))/$MAX_RETRIES)"
+            sleep 10
+            ATTEMPT=$((ATTEMPT+1))
+          done
+          
+          if [ "$DOWNLOAD_URL" == "null" ] || [ -z "$DOWNLOAD_URL" ]; then
+            echo "::error::Timed out waiting for the Cortex XDR distribution URL."
+            exit 1
+          fi
+          
+          echo "Downloading generated CaaS Dockerfile..."
+          curl -s "$DOWNLOAD_URL" -o Dockerfile.caas
+          
+          echo "Download complete! Saved as Dockerfile.caas"
+          head -n 15 Dockerfile.caas
