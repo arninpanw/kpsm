@@ -1,4 +1,4 @@
-name: Build Golden Image with Cortex XDR
+name: Packer Golden Image Build
 
 on:
   push:
@@ -7,45 +7,34 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-golden-image:
-    name: Install Cortex XDR & Prep Image (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
+  packer-build:
+    name: Build Golden AMI with Packer
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Code
+      - name: Checkout Repository Code
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          python-version: '3.11'
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
 
-      - name: Install Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install aiohttp certifi truststore
+      - name: Setup HashiCorp Packer
+        uses: hashicorp/setup-packer@v2
+        with:
+          version: "latest"
 
-      - name: Run Cortex Installer Flow (Linux)
-        if: runner.os == 'Linux'
+      - name: Initialize Packer Plugins
+        run: packer init ubuntu-windows-cortex.pkr.hcl
+
+      - name: Execute Packer Build
         env:
           CORTEX_API_URL: ${{ secrets.CORTEX_API_URL }}
           CORTEX_ACCESS_KEY: ${{ secrets.CORTEX_ACCESS_KEY }}
           CORTEX_ACCESS_KEY_ID: ${{ secrets.CORTEX_ACCESS_KEY_ID }}
           CORTEX_INSTALL_TOKEN: ${{ secrets.CORTEX_INSTALL_TOKEN }}
         run: |
-          sudo -E python runner_script.py
-
-      - name: Run Cortex Installer Flow (Windows)
-        if: runner.os == 'Windows'
-        shell: powershell
-        env:
-          CORTEX_API_URL: ${{ secrets.CORTEX_API_URL }}
-          CORTEX_ACCESS_KEY: ${{ secrets.CORTEX_ACCESS_KEY }}
-          CORTEX_ACCESS_KEY_ID: ${{ secrets.CORTEX_ACCESS_KEY_ID }}
-          CORTEX_INSTALL_TOKEN: ${{ secrets.CORTEX_INSTALL_TOKEN }}
-        run: |
-          python runner_script.py
+          packer build ubuntu-windows-cortex.pkr.hcl
