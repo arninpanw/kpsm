@@ -1,0 +1,122 @@
+name: Generate Cortex XDR CaaS Installer
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Dockerfile'
+
+jobs:
+  build-caas-installer:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Prepare JSON Payload
+        run: |
+          RAW_DOCKERFILE=$(cat Dockerfile)
+          
+          jq -n \
+            --arg name "GH_Actions_CaaS_Installer_${{ github.run_number }}" \
+            --arg df "$RAW_DOCKERFILE" \
+            '{
+              "request_data": {
+                "name": $name,
+                "platform": "caas",
+                "package_type": "caas_embedded",
+                "agent_version": "9.4.0.459",
+                "yaml_preferences": {
+                  "config_file": $df
+                }
+              }
+            }' > payload.json
+
+      - name: Create Cortex XDR Distribution
+        id: create_dist
+        env:
+          CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
+          CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
+        run: |
+          TARGET_URL="https://api-justruntime.xdr.us.paloaltonetworks.com/public_api/v1/distributions/create"
+          echo "Attempting to POST to: $TARGET_URL"
+          
+          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "$TARGET_URL" \
+            -H "Authorization: ${CORTEX_API_KEY}" \
+            -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
+            -H "Content-Type: application/json" \
+            -d @payload.json)
+          
+          HTTP_STATUS=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | sed '$d')
+          
+          if [ "$HTTP_STATUS" -ne 200 ]; then
+            echo "::error::API call failed with status $HTTP_STATUS"
+            echo "Response: $BODY"
+            exit 1
+          fi
+          
+          DIST_ID=$(echo "$BODY" | jq -r '.reply.distribution_id')
+          
+          echo "Success! Distribution created."
+          echo "Distribution ID: $DIST_ID"
+          
+          echo "DIST_ID=$DIST_ID" >> $GITHUB_ENV
+
+      - name: Poll for Download URL and Save Dockerfile
+        env:
+          CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
+          CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
+        run: |
+          POLL_PAYLOAD="{\"request_data\": {\"distribution_id\": \"$DIST_ID\"}}"
+          MAX_RETRIES=10
+          ATTEMPT=0
+          DOWNLOAD_URL="null"
+          TARGET_URL="https://api-justruntime.xdr.us.paloaltonetworks.com/public_api/v1/distributions/get_dist_url"
+          
+          echo "Polling for distribution URL for ID: $DIST_ID..."
+          
+          while [ $ATTEMPT -lt $MAX_RETRIES ]; do
+            RESPONSE=$(curl -s -X POST "$TARGET_URL" \
+              -H "Authorization: ${CORTEX_API_KEY}" \
+              -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
+              -H "Content-Type: application/json" \
+              -d "$POLL_PAYLOAD")
+            
+            echo "API Response (Attempt $((ATTEMPT+1))): $RESPONSE"
+            
+            DOWNLOAD_URL=$(echo "$RESPONSE" | jq -r '.reply.url // "null"')
+            
+            if [ "$DOWNLOAD_URL" != "null" ] && [ "$DOWNLOAD_URL" != "" ]; then
+              echo "Installer is ready!"
+              break
+            fi
+            
+            echo "Not ready yet. Waiting 15 seconds..."
+            sleep 15
+            ATTEMPT=$((ATTEMPT+1))
+          done
+          
+          if [ "$DOWNLOAD_URL" == "null" ] || [ -z "$DOWNLOAD_URL" ]; then
+            echo "::error::Timed out or failed waiting for the Cortex XDR distribution URL."
+            exit 1
+          fi
+          
+          echo "Downloading generated CaaS Dockerfile..."
+          curl -s "$DOWNLOAD_URL" -o Dockerfile
+          
+          echo "Download complete! Saved as Dockerfile"
+          head -n 15 Dockerfile
+
+      - name: Upload Dockerfile to S3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: us-east-2
+          S3_BUCKET_NAME: arnin-caas
+        run: |
+          echo "Uploading generated Dockerfile to S3 bucket: $S3_BUCKET_NAME in region $AWS_REGION..."
+          
+          aws s3 cp Dockerfile s3://$S3_BUCKET_NAME/Dockerfile_CaaS_${{ github.run_number }}
+          
+          echo "Upload complete!"
