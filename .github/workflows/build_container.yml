@@ -64,5 +64,5 @@ jobs:
           echo "Success! Distribution created."
           echo "Distribution ID: $DIST_ID"
           
-          # Save the ID to GITHUB_OUTPUT for subsequent polling steps
+          # Save the ID to GITHUB_OUTPUT for subsequent polling step
           echo "distribution_id=$DIST_ID" >> $GITHUB_OUTPUT
