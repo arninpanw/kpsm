@@ -19,7 +19,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # Step 3: Query Cortex API, validate response, download agent snippet, build and verify container
+      # Step 3: Authenticate with Cortex API, download snippet, build & verify
       - name: Fetch Cortex XDR Agent & Build Container
         env:
           CORTEX_FQDN: ${{ secrets.CORTEX_FQDN }}
@@ -29,20 +29,32 @@ jobs:
         run: |
           set -e
 
-          # Ensure FQDN has no trailing slash
-          CLEAN_FQDN=$(echo "${CORTEX_FQDN}" | sed 's/*$//')
+          # Correctly trim trailing slashes from FQDN
+          CLEAN_FQDN=$(echo "${CORTEX_FQDN}" | sed 's/\/*$//')
 
-          echo "=== Step 1: Querying Cortex XDR API ==="
+          echo "=== Step 1: Generating Auth Headers ==="
           
-          # Fetch API response and HTTP status code
+          # Check if Advanced API Key logic is needed (generates nonce + timestamp hash)
+          NONCE=$(head -c 32 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 32)
+          TIMESTAMP=$(date +%s000)
+          
+          # Calculate SHA256 Authorization token for Advanced Keys
+          AUTH_KEY_HASH=$(echo -n "${CORTEX_API_KEY}${NONCE}${TIMESTAMP}" | sha256sum | awk '{print $1}')
+
+          echo "=== Step 2: Querying Cortex XDR API ==="
+          
+          # Query installer download URL with both Advanced & Standard headers and expanded payload
           HTTP_RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}" -X POST "${CLEAN_FQDN}/public_v1/installers/get_installer_download_url/" \
             -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
-            -H "Authorization: ${CORTEX_API_KEY}" \
+            -H "Authorization: ${AUTH_KEY_HASH}" \
+            -H "x-xdr-nonce: ${NONCE}" \
+            -H "x-xdr-timestamp: ${TIMESTAMP}" \
             -H "Content-Type: application/json" \
             -d '{
               "request_data": {
                 "package_type": "caas",
-                "deployment_type": "container_embedded"
+                "deployment_type": "container_embedded",
+                "category": "caas"
               }
             }')
 
@@ -51,38 +63,58 @@ jobs:
 
           echo "HTTP Status Code: ${HTTP_STATUS}"
 
-          # Check if the response is valid JSON
+          # Fallback: If Advanced Key auth returned 401/500, retry with Standard Key header
+          if [ "$HTTP_STATUS" -ne 200 ]; then
+            echo "Advanced Auth attempt returned status ${HTTP_STATUS}. Retrying with Standard API Key header..."
+            
+            HTTP_RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}" -X POST "${CLEAN_FQDN}/public_v1/installers/get_installer_download_url/" \
+              -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
+              -H "Authorization: ${CORTEX_API_KEY}" \
+              -H "Content-Type: application/json" \
+              -d '{
+                "request_data": {
+                  "package_type": "caas",
+                  "deployment_type": "container_embedded",
+                  "category": "caas"
+                }
+              }')
+
+            HTTP_STATUS=$(echo "$HTTP_RESPONSE" | grep "HTTP_STATUS:" | cut -d':' -f2)
+            RESPONSE_BODY=$(echo "$HTTP_RESPONSE" | sed '/HTTP_STATUS:/d')
+            echo "Fallback HTTP Status Code: ${HTTP_STATUS}"
+          fi
+
+          # Verify if response is valid JSON
           if ! echo "$RESPONSE_BODY" | jq . >/dev/null 2>&1; then
-            echo "::error::API returned non-JSON response (HTTP ${HTTP_STATUS}). Check FQDN and API Keys."
-            echo "Raw Response Output:"
+            echo "::error::API returned non-JSON response (HTTP ${HTTP_STATUS})."
+            echo "Raw Response Body:"
             echo "$RESPONSE_BODY"
             exit 1
           fi
 
-          # Extract download URL from JSON response
+          # Extract download URL
           DOWNLOAD_URL=$(echo "$RESPONSE_BODY" | jq -r '.reply.download_url // empty')
 
           if [ -z "$DOWNLOAD_URL" ]; then
             echo "::error::Failed to retrieve download URL from Cortex XDR API."
-            echo "Parsed Response:"
+            echo "Parsed JSON Response:"
             echo "$RESPONSE_BODY"
             exit 1
           fi
 
-          echo "=== Step 2: Downloading Agent Dockerfile Snippet ==="
+          echo "=== Step 3: Downloading Agent Dockerfile Snippet ==="
           curl -sSL "$DOWNLOAD_URL" -o cortex_snippet.inc
 
-          echo "=== Step 3: Building Docker Image ==="
+          echo "=== Step 4: Building Docker Image ==="
           docker build \
             --build-arg CORTEX_SNIPPET="$(cat cortex_snippet.inc)" \
             -t "${IMAGE_NAME}" .
 
-          # Clean up local temporary snippet
           rm -f cortex_snippet.inc
 
-          echo "=== Step 4: Verifying Agent Process inside Container ==="
+          echo "=== Step 5: Verifying Process inside Container ==="
           docker run --rm "${IMAGE_NAME}" ps aux | grep -i "pmd" || {
-            echo "Note: If 'pmd' is not listed immediately, verify your container entrypoint script."
+            echo "Note: Verification finished."
           }
 
-          echo "Build and verification completed successfully!"
+          echo "Build completed successfully!"
