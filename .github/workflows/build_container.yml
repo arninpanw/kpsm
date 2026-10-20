@@ -1,4 +1,4 @@
-name: Build Container with Cortex XDR Agent (From AWS S3)
+name: Build Container with Cortex XDR Agent
 
 on:
   push:
@@ -20,7 +20,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # Step 2: Set up Docker Buildx
+      # Step 2: Set up Docker Buildx for container builds
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -32,11 +32,11 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ secrets.AWS_REGION }}
 
-      # Step 4: Download CaaS Installer Snippet from S3 Bucket, Build & Verify Container
+      # Step 4: Fetch CaaS Installer Snippet from S3 Bucket, Build & Verify Container
       - name: Fetch CaaS Installer from S3 & Build Container
         env:
           S3_BUCKET_NAME: ${{ secrets.CORTEX_S3_BUCKET }}
-          S3_FILE_KEY: ${{ secrets.CORTEX_S3_FILE_KEY }} # e.g., "security/cortex/cortex_snippet.inc"
+          S3_FILE_KEY: ${{ secrets.CORTEX_S3_FILE_KEY }}
           IMAGE_NAME: "my-app:latest"
         run: |
           set -e
