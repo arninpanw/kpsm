@@ -33,7 +33,7 @@ variable "cortex_install_token" {
 source "amazon-ebs" "ubuntu_golden_image" {
   ami_name      = "ubuntu-golden-cortex-{{timestamp}}"
   instance_type = "t3.micro"
-  region        = "us-east-1"
+  region        = "us-east-2"
   ssh_username  = "ubuntu"
   vpc_id        = "vpc-08a621d8aa367cae1"
   subnet_id     = "subnet-0f41ae608d287570d"
