@@ -42,7 +42,7 @@ jobs:
           CORTEX_FQDN: ${{ secrets.CORTEX_FQDN }}
         run: |
           # Send POST request and capture response and HTTP status code
-          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "https://api-${CORTEX_FQDN}/public_api/v1/distributions/create" \
+          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "${CORTEX_FQDN}/public_api/v1/distributions/create" \
             -H "Authorization: ${CORTEX_API_KEY}" \
             -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
             -H "Content-Type: application/json" \
