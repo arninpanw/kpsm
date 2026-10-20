@@ -68,7 +68,8 @@ jobs:
           CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
           CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
         run: |
-          POLL_PAYLOAD="{\"request_data\": {\"distribution_id\": \"$DIST_ID\"}}"
+          # Added package_type to the polling payload
+          POLL_PAYLOAD="{\"request_data\": {\"distribution_id\": \"$DIST_ID\", \"package_type\": \"caas_embedded\"}}"
           MAX_RETRIES=40
           ATTEMPT=0
           DOWNLOAD_URL="null"
