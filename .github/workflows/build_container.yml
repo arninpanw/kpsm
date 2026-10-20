@@ -1,83 +1,15 @@
-name: Generate Cortex XDR CaaS Installer
-
-on:
-  workflow_dispatch:
-  push:
-    paths:
-      - 'Dockerfile'
-
-jobs:
-  build-caas-installer:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Prepare JSON Payload
-        run: |
-          # Read the raw Dockerfile content instead of Base64 encoding it
-          RAW_DOCKERFILE=$(cat Dockerfile)
-          
-          # Let jq safely JSON-escape the multi-line raw text into yaml_preferences.config_file
-          jq -n \
-            --arg name "GH_Actions_CaaS_Installer_${{ github.run_number }}" \
-            --arg df "$RAW_DOCKERFILE" \
-            '{
-              "request_data": {
-                "name": $name,
-                "platform": "caas",
-                "package_type": "caas_embedded",
-                "agent_version": "9.4.0.459",
-                "yaml_preferences": {
-                  "config_file": $df
-                }
-              }
-            }' > payload.json
-
-      - name: Create Cortex XDR Distribution
-        id: create_dist
-        env:
-          CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
-          CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
-        run: |
-          TARGET_URL="https://api-justruntime.xdr.us.paloaltonetworks.com/public_api/v1/distributions/create"
-          echo "Attempting to POST to: $TARGET_URL"
-          
-          # Send POST request and capture response
-          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "$TARGET_URL" \
-            -H "Authorization: ${CORTEX_API_KEY}" \
-            -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
-            -H "Content-Type: application/json" \
-            -d @payload.json)
-          
-          HTTP_STATUS=$(echo "$RESPONSE" | tail -n1)
-          BODY=$(echo "$RESPONSE" | sed '$d')
-          
-          if [ "$HTTP_STATUS" -ne 200 ]; then
-            echo "::error::API call failed with status $HTTP_STATUS"
-            echo "Response: $BODY"
-            exit 1
-          fi
-          
-          DIST_ID=$(echo "$BODY" | jq -r '.reply.distribution_id')
-          
-          echo "Success! Distribution created."
-          echo "Distribution ID: $DIST_ID"
-          
-          echo "DIST_ID=$DIST_ID" >> $GITHUB_ENV
-
-      - name: Poll for Download URL and Save Dockerfile
+- name: Poll for Download URL and Save Dockerfile
         env:
           CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
           CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
         run: |
           POLL_PAYLOAD="{\"request_data\": {\"distribution_id\": \"$DIST_ID\"}}"
-          MAX_RETRIES=30
+          MAX_RETRIES=40
           ATTEMPT=0
           DOWNLOAD_URL="null"
           TARGET_URL="https://api-justruntime.xdr.us.paloaltonetworks.com/public_api/v1/distributions/get_dist_url"
           
-          echo "Polling for distribution URL..."
+          echo "Polling for distribution URL for ID: $DIST_ID..."
           
           while [ $ATTEMPT -lt $MAX_RETRIES ]; do
             RESPONSE=$(curl -s -X POST "$TARGET_URL" \
@@ -85,6 +17,9 @@ jobs:
               -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
               -H "Content-Type: application/json" \
               -d "$POLL_PAYLOAD")
+            
+            # Print the raw response to debug any hidden backend errors
+            echo "API Response (Attempt $((ATTEMPT+1))): $RESPONSE"
             
             # Parse the URL from the response (null if not yet ready)
             DOWNLOAD_URL=$(echo "$RESPONSE" | jq -r '.reply.url // "null"')
@@ -94,13 +29,13 @@ jobs:
               break
             fi
             
-            echo "Not ready yet. Waiting 10 seconds... ($((ATTEMPT+1))/$MAX_RETRIES)"
-            sleep 10
+            echo "Not ready yet. Waiting 15 seconds..."
+            sleep 15
             ATTEMPT=$((ATTEMPT+1))
           done
           
           if [ "$DOWNLOAD_URL" == "null" ] || [ -z "$DOWNLOAD_URL" ]; then
-            echo "::error::Timed out waiting for the Cortex XDR distribution URL."
+            echo "::error::Timed out or failed waiting for the Cortex XDR distribution URL."
             exit 1
           fi
           
