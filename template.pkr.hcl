@@ -13,6 +13,12 @@ variable "cortex_api_url" {
   default = "${env("CORTEX_API_URL")}"
 }
 
+variable "aws_session_token" {
+  type      = string
+  sensitive = true
+  default   = "${env("AWS_SESSION_TOKEN")}"
+}
+
 variable "cortex_access_key" {
   type      = string
   sensitive = true
