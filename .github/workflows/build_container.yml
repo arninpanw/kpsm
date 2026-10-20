@@ -18,7 +18,7 @@ jobs:
           # Base64 encode the Dockerfile without newlines
           ENCODED_DOCKERFILE=$(base64 -w 0 Dockerfile)
           
-          # Safely construct the JSON payload using jq
+          # Safely construct the JSON payload using jq with the hardcoded agent_version
           jq -n \
             --arg name "GH_Actions_CaaS_Installer_${{ github.run_number }}" \
             --arg b64 "$ENCODED_DOCKERFILE" \
@@ -27,6 +27,7 @@ jobs:
                 "name": $name,
                 "platform": "linux",
                 "package_type": "caas_embedded",
+                "agent_version": "9.4.0.459",
                 "yaml_preferences": {
                   "cluster_name": "github-actions-cluster"
                 },
@@ -59,4 +60,13 @@ jobs:
             exit 1
           fi
           
-          DIST_ID
+          DIST_ID=$(echo "$BODY" | jq -r '.reply.distribution_id')
+          
+          echo "Success! Distribution created."
+          echo "Distribution ID: $DIST_ID"
+          
+          echo "DIST_ID=$DIST_ID" >> $GITHUB_ENV
+
+      - name: Poll for Download URL and Save Dockerfile
+        env:
+          CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
