@@ -1,69 +1,68 @@
-name: Build Container with Cortex XDR Agent
+name: Generate Cortex XDR CaaS Installer
 
 on:
+  workflow_dispatch: # Allows you to trigger this manually from the Actions tab
   push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
-
-# Grant OIDC permissions if using OpenID Connect for AWS authentication
-permissions:
-  id-token: write
-  contents: read
+    paths:
+      - 'Dockerfile.txt' # Triggers automatically if the Dockerfile changes
 
 jobs:
-  build-and-test:
+  build-caas-installer:
     runs-on: ubuntu-latest
-
     steps:
-      # Step 1: Checkout the application repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # Step 2: Set up Docker Buildx for container builds
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      # Step 3: Configure AWS Credentials from GitHub Secrets
-      - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
-
-      # Step 4: Fetch CaaS Installer Snippet from S3 Bucket, Build & Verify Container
-      - name: Fetch CaaS Installer from S3 & Build Container
-        env:
-          S3_BUCKET_NAME: ${{ secrets.CORTEX_S3_BUCKET }}
-          S3_FILE_KEY: ${{ secrets.CORTEX_S3_FILE_KEY }}
-          IMAGE_NAME: "my-app:latest"
+      - name: Prepare JSON Payload
         run: |
-          set -e
-
-          echo "=== Step 1: Downloading CaaS Installer Snippet from AWS S3 ==="
+          # Base64 encode the Dockerfile without newlines (-w 0 is standard for Ubuntu runners)
+          ENCODED_DOCKERFILE=$(base64 -w 0 Dockerfile.txt)
           
-          # Use AWS CLI to copy the installer snippet directly from private S3
-          aws s3 cp "s3://${S3_BUCKET_NAME}/${S3_FILE_KEY}" cortex_snippet.inc
+          # Safely construct the JSON payload using jq
+          jq -n \
+            --arg name "GH_Actions_CaaS_Installer_${{ github.run_number }}" \
+            --arg b64 "$ENCODED_DOCKERFILE" \
+            '{
+              "request_data": {
+                "name": $name,
+                "platform": "linux",
+                "package_type": "docker",
+                "yaml_preferences": {
+                  "cluster_name": "github-actions-cluster"
+                },
+                "dockerfile": $b64
+              }
+            }' > payload.json
 
-          if [ ! -s cortex_snippet.inc ]; then
-            echo "::error::Downloaded S3 snippet file is empty or missing."
+      - name: Create Cortex XDR Distribution
+        id: create_dist
+        env:
+          CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
+          CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
+          CORTEX_FQDN: ${{ secrets.CORTEX_FQDN }}
+        run: |
+          # Send POST request and capture response and HTTP status code
+          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "https://api-${CORTEX_FQDN}/public_api/v1/distributions/create" \
+            -H "Authorization: ${CORTEX_API_KEY}" \
+            -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
+            -H "Content-Type: application/json" \
+            -d @payload.json)
+          
+          # Extract HTTP status and JSON body
+          HTTP_STATUS=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | sed '$d')
+          
+          if [ "$HTTP_STATUS" -ne 200 ]; then
+            echo "::error::API call failed with status $HTTP_STATUS"
+            echo "Response: $BODY"
             exit 1
           fi
-
-          echo "Successfully downloaded CaaS snippet from s3://${S3_BUCKET_NAME}/${S3_FILE_KEY}"
-
-          echo "=== Step 2: Building Docker Image with Embedded Agent ==="
-          docker build \
-            --build-arg CORTEX_SNIPPET="$(cat cortex_snippet.inc)" \
-            -t "${IMAGE_NAME}" .
-
-          # Clean up temporary installer file
-          rm -f cortex_snippet.inc
-
-          echo "=== Step 3: Verifying Cortex Agent Process inside Container ==="
-          docker run --rm "${IMAGE_NAME}" ps aux | grep -i "pmd" || {
-            echo "Note: Verification step completed."
-          }
-
-          echo "Build and verification completed successfully!"
+          
+          # Parse the distribution ID using jq
+          DIST_ID=$(echo "$BODY" | jq -r '.reply.distribution_id')
+          
+          echo "Success! Distribution created."
+          echo "Distribution ID: $DIST_ID"
+          
+          # Save the ID to GITHUB_OUTPUT for subsequent polling steps
+          echo "distribution_id=$DIST_ID" >> $GITHUB_OUTPUT
