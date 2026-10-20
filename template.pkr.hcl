@@ -35,6 +35,9 @@ source "amazon-ebs" "ubuntu_golden_image" {
   instance_type = "t3.micro"
   region        = "us-east-1"
   ssh_username  = "ubuntu"
+  vpc_id        = "vpc-08a621d8aa367cae1"
+  subnet_id     = "subnet-0f41ae608d287570d"
+  associate_public_ip_address = true
 
   source_ami_filter {
     filters = {
@@ -44,6 +47,11 @@ source "amazon-ebs" "ubuntu_golden_image" {
     }
     most_recent = true
     owners      = ["099720109477"] # Canonical
+  }
+  run_tags = {
+      Name        = "Packer-Cortex-Builder"
+      Owner       = "anin@paloaltonetworks.com"
+      Environment = "Development"
   }
 }
 
