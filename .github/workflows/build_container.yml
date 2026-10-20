@@ -39,11 +39,8 @@ jobs:
         env:
           CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
           CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
-          CORTEX_FQDN: ${{ secrets.CORTEX_FQDN }}
         run: |
-          # Use the FQDN exactly as it is in your GitHub Secret
-          TARGET_URL="https://${CORTEX_FQDN}/public_api/v1/distributions/create"
-          
+          TARGET_URL="https://api-justruntime.xdr.us.paloaltonetworks.com/public_api/v1/distributions/create"
           echo "Attempting to POST to: $TARGET_URL"
           
           # Send POST request and capture response
@@ -65,3 +62,24 @@ jobs:
           DIST_ID=$(echo "$BODY" | jq -r '.reply.distribution_id')
           
           echo "Success! Distribution created."
+          echo "Distribution ID: $DIST_ID"
+          
+          echo "DIST_ID=$DIST_ID" >> $GITHUB_ENV
+
+      - name: Poll for Download URL and Save Dockerfile
+        env:
+          CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
+          CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
+        run: |
+          POLL_PAYLOAD="{\"request_data\": {\"distribution_id\": \"$DIST_ID\"}}"
+          MAX_RETRIES=30
+          ATTEMPT=0
+          DOWNLOAD_URL="null"
+          TARGET_URL="https://api-justruntime.xdr.us.paloaltonetworks.com/public_api/v1/distributions/get_dist_url"
+          
+          echo "Polling for distribution URL..."
+          
+          while [ $ATTEMPT -lt$MAX_RETRIES ]; do
+            RESPONSE=$(curl -s -X POST "$TARGET_URL" \
+              -H "Authorization: ${CORTEX_API_KEY}" \
+              -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}"
