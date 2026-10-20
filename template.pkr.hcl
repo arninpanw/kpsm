@@ -53,7 +53,7 @@ build {
 
   # Upload workspace code into the temporary builder VM
   provisioner "file" {
-    source      = "./"
+    source      = "./CortexGI"
     destination = "/tmp/cortex_installer"
   }
 
