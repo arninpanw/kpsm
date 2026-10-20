@@ -38,4 +38,4 @@ jobs:
           CORTEX_ACCESS_KEY_ID: ${{ secrets.CORTEX_ACCESS_KEY_ID }}
           CORTEX_INSTALL_TOKEN: ${{ secrets.CORTEX_INSTALL_TOKEN }}
         run: |
-          packer build cortex-builder.pkr.hcl
+          packer build CortexGI/cortex-builder.pkr.hcl
