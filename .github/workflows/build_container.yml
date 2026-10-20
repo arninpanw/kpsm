@@ -35,7 +35,7 @@ jobs:
           echo "=== Step 1: Querying Cortex XDR API ==="
 
           # Query installer download URL with full required payload fields
-          HTTP_RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}" -X POST "${CLEAN_FQDN}/public_v1/installers/get_installer_download_url/" \
+          HTTP_RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}" -X POST "${CLEAN_FQDN}/public_api/v1/installers/get_installer_download_url/" \
             -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
             -H "Authorization: ${CORTEX_API_KEY}" \
             -H "Content-Type: application/json" \
