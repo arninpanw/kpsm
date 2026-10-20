@@ -69,8 +69,8 @@ jobs:
           CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
         run: |
           # Changed package_type to 'sh' to satisfy the file format requirement
-          POLL_PAYLOAD="{\"request_data\": {\"distribution_id\": \"$DIST_ID\", \"package_type\": \"sh\"}}"
-          MAX_RETRIES=40
+          POLL_PAYLOAD="{\"request_data\": {\"distribution_id\": \"$DIST_ID\"}}"
+          MAX_RETRIES=10
           ATTEMPT=0
           DOWNLOAD_URL="null"
           TARGET_URL="https://api-justruntime.xdr.us.paloaltonetworks.com/public_api/v1/distributions/get_dist_url"
