@@ -26,7 +26,7 @@ jobs:
               "request_data": {
                 "name": $name,
                 "platform": "linux",
-                "package_type": "docker",
+                "package_type": "caas_embedded",
                 "yaml_preferences": {
                   "cluster_name": "github-actions-cluster"
                 },
@@ -59,27 +59,4 @@ jobs:
             exit 1
           fi
           
-          DIST_ID=$(echo "$BODY" | jq -r '.reply.distribution_id')
-          
-          echo "Success! Distribution created."
-          echo "Distribution ID: $DIST_ID"
-          
-          echo "DIST_ID=$DIST_ID" >> $GITHUB_ENV
-
-      - name: Poll for Download URL and Save Dockerfile
-        env:
-          CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
-          CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
-        run: |
-          POLL_PAYLOAD="{\"request_data\": {\"distribution_id\": \"$DIST_ID\"}}"
-          MAX_RETRIES=30
-          ATTEMPT=0
-          DOWNLOAD_URL="null"
-          TARGET_URL="https://api-justruntime.xdr.us.paloaltonetworks.com/public_api/v1/distributions/get_dist_url"
-          
-          echo "Polling for distribution URL..."
-          
-          while [ $ATTEMPT -lt$MAX_RETRIES ]; do
-            RESPONSE=$(curl -s -X POST "$TARGET_URL" \
-              -H "Authorization: ${CORTEX_API_KEY}" \
-              -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}"
+          DIST_ID
