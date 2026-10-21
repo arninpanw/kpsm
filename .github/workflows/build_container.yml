@@ -18,7 +18,7 @@ jobs:
           RAW_DOCKERFILE=$(cat Dockerfile)
           
           jq -n \
-            --arg name "GH_Actions_CaaS_Installer_${{ github.run_number }}" \
+            --arg name "gh_actions_caas_dockerfile${{ github.run_number }}" \
             --arg df "$RAW_DOCKERFILE" \
             '{
               "request_data": {
@@ -106,5 +106,5 @@ jobs:
           echo "Downloading generated CaaS Dockerfile..."
           curl -s "$DOWNLOAD_URL" -o Dockerfile
           
-          echo "Download complete! Saved as Dockerfile.caas"
-          head -n 15 Dockerfile.caas
+          echo "Download complete! Saved as Dockerfile"
+          head -n 15 Dockerfile
