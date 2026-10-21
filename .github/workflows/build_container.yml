@@ -51,7 +51,7 @@ jobs:
           # Read the clean JSON body from the file
           BODY=$(cat api_response.json)
           
-          if [ "$HTTP_STATUS" -ne 200 ]; then
+          if [[ "$HTTP_STATUS" -ne 200 ]]; then
             echo "::error::API call failed with status $HTTP_STATUS"
             echo "Response: $BODY"
             exit 1
@@ -62,7 +62,7 @@ jobs:
           # Safely extract the distribution ID
           DIST_ID=$(echo "$BODY" | jq -r '.reply.distribution_id // empty')
           
-          if [ -z "$DIST_ID" ]; then
+          if [[ -z "$DIST_ID" ]]; then
             echo "::error::Failed to extract distribution_id. The API did not return a valid ID."
             exit 1
           fi
@@ -85,8 +85,8 @@ jobs:
           
           echo "Polling for distribution URL for ID: $DIST_ID..."
           
-          while [ $ATTEMPT -lt$MAX_RETRIES ]; do
-            # Use the same bulletproof curl method for polling
+          # Upgraded to robust [[ ]] bash evaluation
+          while [[ "$ATTEMPT" -lt "$MAX_RETRIES" ]]; do
             HTTP_STATUS=$(curl -s -o poll_response.json -w "%{http_code}" -X POST "$TARGET_URL" \
               -H "Authorization: ${CORTEX_API_KEY}" \
               -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
@@ -94,11 +94,11 @@ jobs:
               -d "$POLL_PAYLOAD")
               
             RESPONSE=$(cat poll_response.json)
-            echo "API Response (Attempt $((ATTEMPT+1))):$RESPONSE"
+            echo "API Response (Attempt $((ATTEMPT+1))): $RESPONSE"
             
             DOWNLOAD_URL=$(echo "$RESPONSE" | jq -r '.reply.url // "null"')
             
-            if [ "$DOWNLOAD_URL" != "null" ] && [ "$DOWNLOAD_URL" != "" ]; then
+            if [[ "$DOWNLOAD_URL" != "null" ]] && [[ -n "$DOWNLOAD_URL" ]]; then
               echo "Installer is ready!"
               break
             fi
@@ -108,7 +108,8 @@ jobs:
             ATTEMPT=$((ATTEMPT+1))
           done
           
-          if [ "$DOWNLOAD_URL" == "null" ] \vert{}\vert{} [ -z "$DOWNLOAD_URL" ]; then
+          # Upgraded error handling array
+          if [[ "$DOWNLOAD_URL" == "null" ]] || [[ -z "$DOWNLOAD_URL" ]]; then
             echo "::error::Timed out or failed waiting for the Cortex XDR distribution URL."
             exit 1
           fi
@@ -128,6 +129,8 @@ jobs:
           AWS_REGION: us-east-2
           S3_BUCKET_NAME: arnin-caas
         run: |
-          echo "Uploading generated Dockerfile to S3 bucket: $S3_BUCKET_NAME in region$AWS_REGION..."
+          echo "Uploading generated Dockerfile to S3 bucket: $S3_BUCKET_NAME in region $AWS_REGION..."
           
-          aws s3 cp Dockerfile s3://$S3_BUCK
+          aws s3 cp Dockerfile s3://$S3_BUCKET_NAME/Dockerfile_CaaS_${{ github.run_number }}
+          
+          echo "Upload complete!"
