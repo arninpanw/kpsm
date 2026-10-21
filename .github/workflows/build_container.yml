@@ -56,7 +56,16 @@ jobs:
             exit 1
           fi
           
-          DIST_ID=$(echo "$BODY" | jq -r '.reply.distribution_id')
+          # Print the raw body to debug what the API actually returned
+          echo "Raw API Response Body: $BODY"
+          
+          # Safely attempt to parse the distribution ID
+          DIST_ID=$(echo "$BODY" | jq -r '.reply.distribution_id // empty')
+          
+          if [ -z "$DIST_ID" ]; then
+            echo "::error::Failed to extract distribution_id. The API did not return valid JSON."
+            exit 1
+          fi
           
           echo "Success! Distribution created."
           echo "Distribution ID: $DIST_ID"
@@ -68,7 +77,6 @@ jobs:
           CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
           CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
         run: |
-          # Properly formatted JSON payload requesting a zip package
           POLL_PAYLOAD="{\"request_data\": {\"distribution_id\": \"$DIST_ID\", \"package_type\": \"zip\"}}"
           MAX_RETRIES=40
           ATTEMPT=0
@@ -78,5 +86,4 @@ jobs:
           echo "Polling for distribution URL for ID: $DIST_ID..."
           
           while [ $ATTEMPT -lt$MAX_RETRIES ]; do
-            RESPONSE=$(curl -s -X POST "$TARGET_URL" \
-              -H "Authorization: ${CORTEX_API_KEY}" \
+            RESPONSE=$(curl -s -X POST
