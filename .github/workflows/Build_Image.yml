@@ -1,4 +1,4 @@
-name: Packer Golden Image Build
+name: Build Golden AMI in GitHub Actions
 
 on:
   push:
@@ -7,12 +7,12 @@ on:
   workflow_dispatch:
 
 jobs:
-  packer-build:
-    name: Build Golden AMI with Packer
+  build-ami:
+    name: Build Golden Image
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository Code
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Configure AWS Credentials
@@ -20,7 +20,7 @@ jobs:
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }} # Required if using temporary role keys
           aws-region: us-east-1
 
       - name: Setup HashiCorp Packer
@@ -29,13 +29,13 @@ jobs:
           version: "latest"
 
       - name: Initialize Packer Plugins
-        run: packer init ubuntu-windows-cortex.pkr.hcl
+        run: packer init template.pkr.hcl
 
-      - name: Execute Packer Build
+      - name: Execute Remote AMI Build
         env:
           CORTEX_API_URL: ${{ secrets.CORTEX_API_URL }}
           CORTEX_ACCESS_KEY: ${{ secrets.CORTEX_ACCESS_KEY }}
           CORTEX_ACCESS_KEY_ID: ${{ secrets.CORTEX_ACCESS_KEY_ID }}
           CORTEX_INSTALL_TOKEN: ${{ secrets.CORTEX_INSTALL_TOKEN }}
         run: |
-          packer build ubuntu-windows-cortex.pkr.hcl
+          packer build template.pkr.hcl

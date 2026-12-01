@@ -1,0 +1,136 @@
+name: Generate Cortex XDR CaaS Installer
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Dockerfile'
+
+jobs:
+  build-caas-installer:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Prepare JSON Payload
+        run: |
+          RAW_DOCKERFILE=$(cat Dockerfile)
+          
+          jq -n \
+            --arg name "GH_Actions_CaaS_Installer_${{ github.run_number }}" \
+            --arg df "$RAW_DOCKERFILE" \
+            '{
+              "request_data": {
+                "name": $name,
+                "platform": "linux",
+                "package_type": "caas_embedded",
+                "agent_version": "9.4.0.459",
+                "yaml_preferences": {
+                  "config_file": $df
+                }
+              }
+            }' > payload.json
+
+      - name: Create Cortex XDR Distribution
+        id: create_dist
+        env:
+          CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
+          CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
+        run: |
+          TARGET_URL="https://api-justruntime.xdr.us.paloaltonetworks.com/public_api/v1/distributions/create"
+          echo "Attempting to POST to: $TARGET_URL"
+          
+          # Bulletproof curl: writes the JSON body to a file, and captures only the HTTP status code
+          HTTP_STATUS=$(curl -s -o api_response.json -w "%{http_code}" -X POST "$TARGET_URL" \
+            -H "Authorization: ${CORTEX_API_KEY}" \
+            -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
+            -H "Content-Type: application/json" \
+            -d @payload.json)
+          
+          # Read the clean JSON body from the file
+          BODY=$(cat api_response.json)
+          
+          if [[ "$HTTP_STATUS" -ne 200 ]]; then
+            echo "::error::API call failed with status $HTTP_STATUS"
+            echo "Response: $BODY"
+            exit 1
+          fi
+          
+          echo "Raw API Response Body: $BODY"
+          
+          # Safely extract the distribution ID
+          DIST_ID=$(echo "$BODY" | jq -r '.reply.distribution_id // empty')
+          
+          if [[ -z "$DIST_ID" ]]; then
+            echo "::error::Failed to extract distribution_id. The API did not return a valid ID."
+            exit 1
+          fi
+          
+          echo "Success! Distribution created."
+          echo "Distribution ID: $DIST_ID"
+          
+          echo "DIST_ID=$DIST_ID" >> $GITHUB_ENV
+
+      - name: Poll for Download URL and Save Artifact
+        env:
+          CORTEX_API_KEY_ID: ${{ secrets.CORTEX_API_KEY_ID }}
+          CORTEX_API_KEY: ${{ secrets.CORTEX_API_KEY }}
+        run: |
+          POLL_PAYLOAD="{\"request_data\": {\"distribution_id\": \"$DIST_ID\", \"package_type\": \"zip\"}}"
+          MAX_RETRIES=40
+          ATTEMPT=0
+          DOWNLOAD_URL="null"
+          TARGET_URL="https://api-justruntime.xdr.us.paloaltonetworks.com/public_api/v1/distributions/get_dist_url"
+          
+          echo "Polling for distribution URL for ID: $DIST_ID..."
+          
+          # Upgraded to robust [[ ]] bash evaluation
+          while [[ "$ATTEMPT" -lt "$MAX_RETRIES" ]]; do
+            HTTP_STATUS=$(curl -s -o poll_response.json -w "%{http_code}" -X POST "$TARGET_URL" \
+              -H "Authorization: ${CORTEX_API_KEY}" \
+              -H "x-xdr-auth-id: ${CORTEX_API_KEY_ID}" \
+              -H "Content-Type: application/json" \
+              -d "$POLL_PAYLOAD")
+              
+            RESPONSE=$(cat poll_response.json)
+            echo "API Response (Attempt $((ATTEMPT+1))): $RESPONSE"
+            
+            DOWNLOAD_URL=$(echo "$RESPONSE" | jq -r '.reply.url // "null"')
+            
+            if [[ "$DOWNLOAD_URL" != "null" ]] && [[ -n "$DOWNLOAD_URL" ]]; then
+              echo "Installer is ready!"
+              break
+            fi
+            
+            echo "Not ready yet. Waiting 15 seconds..."
+            sleep 15
+            ATTEMPT=$((ATTEMPT+1))
+          done
+          
+          # Upgraded error handling array
+          if [[ "$DOWNLOAD_URL" == "null" ]] || [[ -z "$DOWNLOAD_URL" ]]; then
+            echo "::error::Timed out or failed waiting for the Cortex XDR distribution URL."
+            exit 1
+          fi
+          
+          echo "Downloading generated CaaS artifact..."
+          curl -s "$DOWNLOAD_URL" -o cortex_caas.zip
+          
+          echo "Download complete! Extracting..."
+          unzip -o cortex_caas.zip
+          
+          ls -la
+
+      - name: Upload Dockerfile to S3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: us-east-2
+          S3_BUCKET_NAME: arnin-caas
+        run: |
+          echo "Uploading generated Dockerfile to S3 bucket: $S3_BUCKET_NAME in region $AWS_REGION..."
+          
+          aws s3 cp Dockerfile s3://$S3_BUCKET_NAME/Dockerfile_CaaS_${{ github.run_number }}
+          
+          echo "Upload complete!"
